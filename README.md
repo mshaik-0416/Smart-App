@@ -49,7 +49,8 @@ To start over, click **Sign out**, then open `launch.html` again.
 | **Latest results table**: one row per test with its newest value, date and a High/Low flag when the record provides one | A patient can see "what is my most recent A1c and when was it taken" at a glance |
 | Full result history in a "Show every result loaded" list, newest first, with dates | Older values are still available without cluttering the page |
 | Readable dates (`July 16, 2002` instead of `2002-07-16`) and blood pressure shown as systolic/diastolic | Easier for patients to read |
-| Status and dates on problems, allergies, medications and immunizations | Shows whether a problem is active or resolved, and when vaccines were given |
+| **Medication list for the visit**: active medicines first, repeated prescriptions combined ("× 9 prescriptions"), and names filled in from linked Medication resources | A short, readable list instead of 50 repeated lines and "name not recorded" |
+| Status and dates on problems, allergies and immunizations | Shows whether a problem is active or resolved, and when vaccines were given |
 | Separate messages for "could not load", "none recorded" and "more than shown" | Missing data is never shown as "you have none" (see Requirement 4) |
 | **Connection details** panel showing the SMART settings actually used, including requested vs granted scopes | Makes the SMART workflow visible and explainable |
 | Synthetic-data and not-medical-advice notice | Sets the right expectations |
@@ -65,7 +66,7 @@ To start over, click **Sign out**, then open `launch.html` again.
 | Observation | `GET Observation?patient={id}&_count=50&_sort=-date` | Latest results table and result history |
 | Condition | `GET Condition?patient={id}&_count=50` | Problems |
 | AllergyIntolerance | `GET AllergyIntolerance?patient={id}&_count=50` | Allergies |
-| MedicationRequest | `GET MedicationRequest?patient={id}&_count=50` | Medications |
+| MedicationRequest (+ Medication) | `GET MedicationRequest?patient={id}&_count=50&_include=MedicationRequest:medication` | Medications. `_include` also returns the Medication resources that requests point to through `medicationReference`, so their names can be shown |
 | Immunization | `GET Immunization?patient={id}&_count=50` | Immunizations |
 
 - **How the resources relate:** the patient ID comes from the SMART launch context (`client.patient.id`). Every other resource is searched with `?patient={id}`, and each one points back to the patient through `subject` or `patient` (for example `Observation.subject.reference = "Patient/{id}"`). This is how the app only shows the signed-in patient's data.
@@ -80,7 +81,7 @@ Library: [`fhirclient` 3.0.1](http://docs.smarthealthit.org/client-js/) (SMART's
 | **Launch type** | **Standalone patient launch.** The patient opens `launch.html` directly. The FHIR server is configured in the code (not sent by an EHR), and patient context comes from the `launch/patient` scope: the patient picks who they are at the sandbox login. |
 | **FHIR server base URL (`iss`)** | `https://launch.smarthealthit.org/v/r4/sim/.../fhir`. fhirclient discovers the authorization and token endpoints by reading `{iss}/.well-known/smart-configuration`. |
 | **Client ID** | `my_web_app`. It identifies **which app** is asking. It is public and not a secret. A **client secret** would be a password for the app (this public browser app has none). An **access token** is the short-lived permission the server issues *after* the patient approves. |
-| **Scopes** | `launch/patient`: put a patient in context. `openid fhirUser`: who signed in. `patient/Patient.read`, `patient/Observation.read`, `patient/Condition.read`, `patient/AllergyIntolerance.read`, `patient/MedicationRequest.read`, `patient/Immunization.read`: read-only access to those resources for the patient in context (`.read` is the older form of `.rs`). The app only reads, so it requests no write scopes. The server may grant fewer scopes than requested. The **Connection details** panel shows both lists. |
+| **Scopes** | `launch/patient`: put a patient in context. `openid fhirUser`: who signed in. `patient/Patient.read`, `patient/Observation.read`, `patient/Condition.read`, `patient/AllergyIntolerance.read`, `patient/MedicationRequest.read`, `patient/Medication.read`, `patient/Immunization.read`: read-only access to those resources for the patient in context (`.read` is the older form of `.rs`). The app only reads, so it requests no write scopes. The server may grant fewer scopes than requested. The **Connection details** panel shows both lists. |
 | **Redirect URI** | `index.html`, which fhirclient turns into `https://mshaik-0416.github.io/Smart-App/index.html`. After sign-in the sandbox sends the browser back here with `?code=...&state=...`. It must match the app's registered redirect URI, so an attacker cannot have codes sent to their own site. |
 | **Starting authorization** | `FHIR.oauth2.authorize({...})` in `launch.html`. It reads the discovery document, creates a PKCE code verifier/challenge and a `state` value, saves them in `sessionStorage`, and redirects the browser to the authorization endpoint. |
 | **Completing authorization** | `FHIR.oauth2.ready()` in `index.html`. It checks `state`, then POSTs the authorization `code` plus the PKCE verifier to the token endpoint and receives the **access token** (and the patient ID). It returns a `client` that adds `Authorization: Bearer <token>` to every FHIR request. |
@@ -104,6 +105,7 @@ The flow: `launch.html` → redirect to sandbox login (authorization endpoint) �
 - **Secret protection:** the app is a public client with **no client secret**. Nothing secret is stored in the repository. The access token is held only in the browser tab's `sessionStorage` by fhirclient, is never displayed (the Connection details panel shows settings and scopes, not the token), and is cleared by **Sign out**. Screenshots and the demo video show no tokens.
 - **Limitations:**
   - Loads at most 50 entries per resource type (no paging yet).
+  - Some sandbox test patients have very thin records (for example the login-list entry "Bret Abdul Hayes" has medications only). The app correctly shows "None recorded in this record" for those sections.
   - Sandbox results usually have no reference ranges, so High/Low flags rarely appear.
   - Read-only: the patient cannot correct or add information.
   - Works only with the SMART Health IT R4 sandbox configured in `launch.html`.

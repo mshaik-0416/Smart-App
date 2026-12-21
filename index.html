@@ -133,7 +133,9 @@
         client.patient.read(),
         search(client, "Condition", id),
         search(client, "AllergyIntolerance", id),
-        search(client, "MedicationRequest", id),
+        // _include also returns the Medication resources that some requests
+        // point to (medicationReference), so their names can be shown.
+        search(client, "MedicationRequest", id, "&_include=MedicationRequest:medication"),
         search(client, "Immunization", id),
         search(client, "Observation", id, "&_sort=-date")
       ]).then(function (rows) {
@@ -155,12 +157,23 @@
       var url = type + "?patient=" + encodeURIComponent(patientId) + "&_count=" + PAGE_SIZE + (extra || "");
       return client.request(url)
         .then(function (bundle) {
-          var items = ((bundle && bundle.entry) || []).map(function (entry) { return entry.resource; }).filter(Boolean);
+          var entries = ((bundle && bundle.entry) || []).filter(function (entry) { return entry.resource; });
+          // Matches are the resources searched for. Included ones are extras
+          // (e.g. Medication) kept in a lookup by "Type/id".
+          var items = entries.filter(function (entry) {
+            return !entry.search || entry.search.mode !== "include";
+          }).map(function (entry) { return entry.resource; });
+          var included = {};
+          entries.forEach(function (entry) {
+            if (entry.search && entry.search.mode === "include") {
+              included[entry.resource.resourceType + "/" + entry.resource.id] = entry.resource;
+            }
+          });
           var hasNext = ((bundle && bundle.link) || []).some(function (link) { return link.relation === "next"; });
-          return { items: items, error: null, truncated: hasNext };
+          return { items: items, included: included, error: null, truncated: hasNext };
         })
         .catch(function (error) {
-          return { items: [], error: (error && error.message) || String(error), truncated: false };
+          return { items: [], included: {}, error: (error && error.message) || String(error), truncated: false };
         });
     }
 
@@ -180,7 +193,7 @@
       fillList("problems", "problems-note", "health problems", data.problems, problemLine);
       fillList("allergies", "allergies-note", "allergies", data.allergies, allergyLine,
         "No allergy records were found. This does not confirm “no known allergies”. Tell your care team about any allergies you have.");
-      fillList("medications", "medications-note", "medications", data.medications, medicationLine);
+      showMedications(data.medications);
       fillList("immunizations", "immunizations-note", "immunizations", data.immunizations, immunizationLine);
     }
 
@@ -358,8 +371,42 @@
       return name + (status ? " (" + status + ")" : "") + (allergy.criticality ? ", criticality: " + allergy.criticality : "");
     }
 
-    function medicationLine(request) {
-      return medicationName(request) + (request.status ? " (" + request.status + ")" : "");
+    // Visit-prep medication list: active ones first, repeated prescriptions of
+    // the same medicine and status combined into one line with a count.
+    function showMedications(result) {
+      if (result.error || !result.items.length) {
+        fillList("medications", "medications-note", "medications", result, function () { return ""; });
+        return;
+      }
+      var groups = {};
+      var order = [];
+      result.items.forEach(function (request) {
+        var name = medicationName(request, result.included);
+        var status = request.status || "status not recorded";
+        var key = name.toLowerCase() + "|" + status;
+        if (!groups[key]) {
+          groups[key] = { name: name, status: status, count: 0 };
+          order.push(key);
+        }
+        groups[key].count += 1;
+      });
+      var rank = { active: 0, "on-hold": 1, draft: 2 };
+      order.sort(function (a, b) {
+        var ra = rank[groups[a].status] != null ? rank[groups[a].status] : 9;
+        var rb = rank[groups[b].status] != null ? rank[groups[b].status] : 9;
+        return ra - rb || groups[a].name.localeCompare(groups[b].name);
+      });
+      var lines = order.map(function (key) {
+        var g = groups[key];
+        return g.name + " (" + g.status + ")" + (g.count > 1 ? " × " + g.count + " prescriptions" : "");
+      });
+      fillList("medications", "medications-note", "medications",
+        { items: lines, error: null, truncated: result.truncated },
+        function (line) { return line; });
+      if (result.truncated) {
+        document.getElementById("medications-note").textContent = "Based on the first " + result.items.length
+          + " prescriptions. The record has more that this app does not load yet.";
+      }
     }
 
     function immunizationLine(imm) {
@@ -530,9 +577,12 @@
       return (coding && (coding.display || coding.code)) || "";
     }
 
-    function medicationName(resource) {
+    function medicationName(resource, included) {
+      var ref = resource.medicationReference;
+      var linked = ref && ref.reference && included && included[ref.reference];
       return codeText(resource.medicationCodeableConcept)
-        || (resource.medicationReference && resource.medicationReference.display)
+        || (ref && ref.display)
+        || (linked && codeText(linked.code))
         || "Medication (name not recorded)";
     }
 
