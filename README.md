@@ -1,31 +1,138 @@
-# SMART Patient App
+# My Visit Prep: a patient-facing SMART on FHIR app
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+**Live app:** https://mshaik-0416.github.io/Smart-App/
+**Start sign-in:** https://mshaik-0416.github.io/Smart-App/launch.html
+**Repository:** https://github.com/mshaik-0416/Smart-App
+
+My Visit Prep helps a patient get ready for an appointment. After signing in, the patient sees their latest test results (newest first, with dates), health problems, allergies, medications and immunizations on one page. They can then share an International Patient Summary with a QR code (SMART Health Link) instead of filling out an intake clipboard.
+
+All data comes from **synthetic test patients** in the SMART Health IT R4 sandbox. No real patient data is used.
+
+---
+
+## Launch instructions (for reviewers)
+
+| Setting | Value |
+| --- | --- |
+| First URL to open | https://mshaik-0416.github.io/Smart-App/launch.html |
+| Sandbox | SMART Health IT R4 sandbox (`https://launch.smarthealthit.org`) |
+| Launch mode | Standalone patient launch (the app starts on its own, not inside an EHR) |
+| Client ID | `my_web_app` (public client, no secret) |
+| Redirect URI | `https://mshaik-0416.github.io/Smart-App/index.html` |
+| Settings to enter | None. All values are already in `launch.html` |
+
+Steps:
+
+1. Open https://mshaik-0416.github.io/Smart-App/launch.html.
+2. The browser goes to the SMART Health IT sandbox. Choose any test patient from the list and continue (no password is needed).
+3. If the sandbox asks you to approve access, approve it.
+4. The sandbox sends you back to `index.html`.
+
+**A successful launch shows:** the heading **My Visit Prep**, a notice that the data is synthetic, the patient's name, gender, birth date and age, a **Latest results** table, then Problems, Allergies, Medications, Immunizations, a **Create health link** button and a collapsed **Connection details** panel.
+
+Optional: `launch/launch.html` opens the full SMART patient browser so you can search all sandbox patients instead of the short login list. Allow pop-ups for the site if you use it.
+
+To start over, click **Sign out**, then open `launch.html` again.
+
+---
+
+## Requirement 1: Working app and clear purpose
+
+- **Intended user:** a patient (or a caregiver helping a patient) preparing for a doctor's visit.
+- **Problem:** patients are asked the same questions at every visit and often cannot remember their latest test results, medications or allergies.
+- **What the user can do:** sign in, review their latest results and record in one place, and share a summary by QR code.
+
+**What I added beyond the starter app** (the starter showed each section as an unsorted plain list):
+
+| Change | Why it helps |
+| --- | --- |
+| **Latest results table**: one row per test with its newest value, date and a High/Low flag when the record provides one | A patient can see "what is my most recent A1c and when was it taken" at a glance |
+| Full result history in a "Show every result loaded" list, newest first, with dates | Older values are still available without cluttering the page |
+| Readable dates (`July 16, 2002` instead of `2002-07-16`) and blood pressure shown as systolic/diastolic | Easier for patients to read |
+| Status and dates on problems, allergies, medications and immunizations | Shows whether a problem is active or resolved, and when vaccines were given |
+| Separate messages for "could not load", "none recorded" and "more than shown" | Missing data is never shown as "you have none" (see Requirement 4) |
+| **Connection details** panel showing the SMART settings actually used, including requested vs granted scopes | Makes the SMART workflow visible and explainable |
+| Synthetic-data and not-medical-advice notice | Sets the right expectations |
+
+## Requirement 2: FHIR data retrieval and use
+
+- **Sandbox:** SMART Health IT R4 sandbox. The FHIR base URL (`iss`) is built in `launch.html` as `https://launch.smarthealthit.org/v/r4/sim/<launch options>/fhir`.
+- **Resources and requests** (all in `loadSummary()` and `search()` in `index.html`):
+
+| Resource | Request | Used for |
+| --- | --- | --- |
+| Patient | `client.patient.read()` → `GET Patient/{id}` | Name, gender, birth date, age |
+| Observation | `GET Observation?patient={id}&_count=50&_sort=-date` | Latest results table and result history |
+| Condition | `GET Condition?patient={id}&_count=50` | Problems |
+| AllergyIntolerance | `GET AllergyIntolerance?patient={id}&_count=50` | Allergies |
+| MedicationRequest | `GET MedicationRequest?patient={id}&_count=50` | Medications |
+| Immunization | `GET Immunization?patient={id}&_count=50` | Immunizations |
+
+- **How the resources relate:** the patient ID comes from the SMART launch context (`client.patient.id`). Every other resource is searched with `?patient={id}`, and each one points back to the patient through `subject` or `patient` (for example `Observation.subject.reference = "Patient/{id}"`). This is how the app only shows the signed-in patient's data.
+- **How the app uses the responses:** each search returns a FHIR `Bundle`. The app takes `entry[].resource`. For Observations it groups by `code` (LOINC), keeps the newest by `effectiveDateTime`, and reads `valueQuantity` (or `component` for blood pressure). The same resources are reused to build the IPS document for the health link.
+
+## Requirement 3: SMART workflow and settings
+
+Library: [`fhirclient` 3.0.1](http://docs.smarthealthit.org/client-js/) (SMART's JavaScript client), loaded from a CDN.
+
+| Item | In this app |
+| --- | --- |
+| **Launch type** | **Standalone patient launch.** The patient opens `launch.html` directly. The FHIR server is configured in the code (not sent by an EHR), and patient context comes from the `launch/patient` scope: the patient picks who they are at the sandbox login. |
+| **FHIR server base URL (`iss`)** | `https://launch.smarthealthit.org/v/r4/sim/.../fhir`. fhirclient discovers the authorization and token endpoints by reading `{iss}/.well-known/smart-configuration`. |
+| **Client ID** | `my_web_app`. It identifies **which app** is asking. It is public and not a secret. A **client secret** would be a password for the app (this public browser app has none). An **access token** is the short-lived permission the server issues *after* the patient approves. |
+| **Scopes** | `launch/patient`: put a patient in context. `openid fhirUser`: who signed in. `patient/Patient.read`, `patient/Observation.read`, `patient/Condition.read`, `patient/AllergyIntolerance.read`, `patient/MedicationRequest.read`, `patient/Immunization.read`: read-only access to those resources for the patient in context (`.read` is the older form of `.rs`). The app only reads, so it requests no write scopes. The server may grant fewer scopes than requested. The **Connection details** panel shows both lists. |
+| **Redirect URI** | `index.html`, which fhirclient turns into `https://mshaik-0416.github.io/Smart-App/index.html`. After sign-in the sandbox sends the browser back here with `?code=...&state=...`. It must match the app's registered redirect URI, so an attacker cannot have codes sent to their own site. |
+| **Starting authorization** | `FHIR.oauth2.authorize({...})` in `launch.html`. It reads the discovery document, creates a PKCE code verifier/challenge and a `state` value, saves them in `sessionStorage`, and redirects the browser to the authorization endpoint. |
+| **Completing authorization** | `FHIR.oauth2.ready()` in `index.html`. It checks `state`, then POSTs the authorization `code` plus the PKCE verifier to the token endpoint and receives the **access token** (and the patient ID). It returns a `client` that adds `Authorization: Bearer <token>` to every FHIR request. |
+
+The flow: `launch.html` → redirect to sandbox login (authorization endpoint) → patient picks a test patient and approves → redirect back to `index.html?code=…` → `ready()` exchanges the code for an access token → the app requests Patient, Observation, Condition, etc. with that token.
+
+## Requirement 4: Accurate and understandable information
+
+- Results are shown newest first with their date, so old values are not mistaken for current ones.
+- High/Low flags appear **only** when the record itself contains an interpretation (H/L) or a reference range. The app never invents normal ranges.
+- Missing information is handled in three different ways (`fillList()` and `showLatestResults()` in `index.html`):
+  - **Request failed:** "Could not load allergies (…). This does not mean you have none."
+  - **Nothing found:** "None recorded in this record". For allergies the app adds: *"This does not confirm 'no known allergies'. Tell your care team about any allergies you have."*
+  - **More data than loaded:** "Showing the first 50 … The record has more that this app does not load yet."
+- Fields that are missing say so (for example "Date not recorded", "birth date not recorded").
+- In the shared IPS, an empty section has an `emptyReason` that says whether it was empty or could not be retrieved.
+
+## Requirement 5: Responsible development
+
+- **Synthetic data:** the only data source is the SMART Health IT sandbox, which contains synthetic (Synthea-generated) patients. The app shows a notice saying so.
+- **Secret protection:** the app is a public client with **no client secret**. Nothing secret is stored in the repository. The access token is held only in the browser tab's `sessionStorage` by fhirclient, is never displayed (the Connection details panel shows settings and scopes, not the token), and is cleared by **Sign out**. Screenshots and the demo video show no tokens.
+- **Limitations:**
+  - Loads at most 50 entries per resource type (no paging yet).
+  - Sandbox results usually have no reference ranges, so High/Low flags rarely appear.
+  - Read-only: the patient cannot correct or add information.
+  - Works only with the SMART Health IT R4 sandbox configured in `launch.html`.
+  - The health link uses the **public SHL demo server** (`api.vaxx.link`). A real app would host the encrypted file on its own protected server, set an expiry and a passcode.
+  - Not medical advice and not a complete medical record.
+
+## Requirement 6: "Kill the Clipboard" feature
+
+- **What it shares:** an International Patient Summary (IPS) built from the patient's Patient, Condition, AllergyIntolerance, MedicationRequest, Immunization and Observation resources.
+- **How it works** (`createHealthLink()` and `ipsBundle()` in `index.html`):
+  1. **Retrieve:** the app reads the patient's data from the sandbox (Requirement 2).
+  2. **Assemble:** it builds an IPS `Bundle` of type `document` with a `Composition` and sections (Problems, Allergies, Medications, Immunizations, Results).
+  3. **Encrypt:** it encrypts the bundle in the browser with a random 256-bit key (JWE, A256GCM).
+  4. **Upload:** it uploads only the encrypted file to the SHL demo server.
+  5. **Share:** it creates a `shlink:/` SMART Health Link containing the file URL and the key, and shows it as a QR code. A recipient scans it, and the viewer (`viewer.tcpdev.org`) downloads and decrypts the summary.
+- **How it reduces repeated data entry:** instead of rewriting problems, allergies, medications and vaccines on an intake form, the patient shows the QR code and the clinic opens the same information.
+- **Works now:** creating the link and QR code, and opening the summary in the viewer.
+- **Planned:** host the file on my own server, add an expiry date and passcode, and let the patient choose which sections to share.
+
+---
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
-| `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
-| `health.html` | Static hosting smoke check. |
-| `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+| `launch.html` | Standalone patient launch. Calls `FHIR.oauth2.authorize()`. |
+| `index.html` | Redirect target. Calls `FHIR.oauth2.ready()`, loads the data, shows the visit-prep view and creates the SMART Health Link. |
+| `launch/launch.html` | Optional: pick a patient from the full SMART patient browser, then sign in. |
+| `health.html` | Static hosting check. |
+| `prompts/` | Course prompt used in Week 9. |
 
-## Publish and verify
-
-1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
-2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
-
-| Page | Default GitHub Pages URL |
-| --- | --- |
-| App, after sign-in | `https://<owner>.github.io/<repo>/` |
-| Health check | `https://<owner>.github.io/<repo>/health.html` |
-| Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
-
-These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
-
-## Patient sign-in
-
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+Built from the HL7 Break the Code starter app ([samoanGuy7/Smart-App](https://github.com/samoanGuy7/Smart-App)), with AI assistance. Hosted on GitHub Pages.
