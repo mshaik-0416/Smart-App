@@ -54,6 +54,9 @@ To start over, click **Sign out**, then open `launch.html` again.
 | Separate messages for "could not load", "none recorded" and "more than shown" | Missing data is never shown as "you have none" (see Requirement 4) |
 | **Connection details** panel showing the SMART settings actually used, including requested vs granted scopes | Makes the SMART workflow visible and explainable |
 | Synthetic-data and not-medical-advice notice | Sets the right expectations |
+| **Record at a glance** counts (tests, active problems, allergies, active medicines, vaccines) and a note of when the record was read | Quick overview. A failed request shows "â€”" and "could not load", never 0 |
+| **Trend over time** chart for any test with two or more number values, with hover details and a table view | Shows whether a value is going up or down. The normal band appears only when the record states a reference range |
+| **Choose what to share** with a preview before creating the health link | The patient decides which sections the clinic receives |
 
 ## Requirement 2: FHIR data retrieval and use
 
@@ -122,8 +125,8 @@ The flow: `launch.html` â†’ redirect to sandbox login (authorization endpoint) â
   4. **Upload:** it uploads only the encrypted file to the SHL demo server.
   5. **Share:** it creates a `shlink:/` SMART Health Link containing the file URL and the key, and shows it as a QR code. A recipient scans it, and the viewer (`viewer.tcpdev.org`) downloads and decrypts the summary.
 - **How it reduces repeated data entry:** instead of rewriting problems, allergies, medications and vaccines on an intake form, the patient shows the QR code and the clinic opens the same information.
-- **Works now:** creating the link and QR code, and opening the summary in the viewer.
-- **Planned:** host the file on my own server, add an expiry date and passcode, and let the patient choose which sections to share.
+- **Works now:** choosing which sections to share (Problems, Allergies, Medications, Immunizations, Results) with a preview, creating the link and QR code, and opening the summary in the viewer. A section the patient leaves out is sent empty with `emptyReason` = `withheld`, so the clinic sees it was left out on purpose, not that the patient has none.
+- **Planned:** host the file on my own server and add an expiry date and passcode.
 
 ---
 
@@ -134,6 +137,8 @@ The flow: `launch.html` â†’ redirect to sandbox login (authorization endpoint) â
 | `launch.html` | Standalone patient launch. Calls `FHIR.oauth2.authorize()`. |
 | `index.html` | Redirect target. Calls `FHIR.oauth2.ready()`, loads the data, shows the visit-prep view and creates the SMART Health Link. |
 | `launch/launch.html` | Optional: pick a patient from the full SMART patient browser, then sign in. |
+| `style.css` | Page design. Kept separate so the code line numbers in `index.html` stay the same. |
+| `insights.js` | Record-at-a-glance counts, the lab trend chart and "Choose what to share". Reads the data `index.html` already loaded; makes no extra FHIR requests. |
 | `health.html` | Static hosting check. |
 | `prompts/` | Course prompt used in Week 9. |
 

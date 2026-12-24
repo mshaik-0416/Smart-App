@@ -148,7 +148,7 @@
     });
 
     document.getElementById("share").addEventListener("click", function () {
-      createHealthLink(summary).catch(function (error) {
+      createHealthLink(typeof sharedSummary === "function" ? sharedSummary(summary) : summary).catch(function (error) {
         document.getElementById("share-status").textContent = error.message || String(error);
       });
     });
@@ -585,6 +585,12 @@
       var section = { title: title, code: loinc(code, title) };
       if (entries.length) {
         section.entry = entries.map(function (item) { return { reference: item.fullUrl }; });
+      } else if (result.withheld) {
+        // The patient chose not to share this section (see insights.js).
+        section.emptyReason = {
+          coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "withheld", display: "Information Withheld" }],
+          text: "Left out by the patient when sharing"
+        };
       } else {
         section.emptyReason = {
           coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable", display: "Unavailable" }],
@@ -662,5 +668,6 @@
       node.textContent = (error && error.message) || String(error);
     }
   </script>
+  <script src="insights.js"></script>
 </body>
 </html>

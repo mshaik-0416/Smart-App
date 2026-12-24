@@ -151,3 +151,52 @@ details ul { margin-top: 0.4rem; font-size: 0.92rem; }
   .how { grid-template-columns: 1fr; gap: 1.4rem; }
   .steps a span { display: none; }
 }
+
+/* ---------- Record at a glance (insights.js) ---------- */
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.75rem; margin-top: 1.25rem; }
+.stat { display: flex; flex-direction: column; gap: 0.15rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.85rem 1rem; text-decoration: none; color: var(--ink); transition: box-shadow 0.2s ease, border-color 0.2s ease; }
+.stat:hover { border-color: #c9d8d2; box-shadow: 0 6px 16px rgba(31, 42, 42, 0.06); }
+.stat-label { font-size: 0.78rem; font-weight: 600; color: var(--soft); }
+.stat-label.ico::before { width: 1em; height: 1em; margin-right: 0.35rem; }
+.stat-value { font-size: 2rem; line-height: 1.1; font-weight: 600; }
+.stat-sub { font-size: 0.75rem; color: var(--soft); }
+.stat-error .stat-value, .stat-error .stat-sub { color: var(--red); }
+
+/* ---------- Trend chart (insights.js) ---------- */
+.trend { margin-top: 1.4rem; padding-top: 1.1rem; border-top: 1px dashed var(--line); }
+.trend-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.trend-head h3 { margin: 0; font-size: 1.05rem; }
+.trend-head select { font: inherit; font-size: 0.9rem; padding: 0.35rem 0.6rem; border: 1px solid var(--line); border-radius: 0.4rem; background: #fff; color: var(--ink); max-width: 100%; }
+.trend-chart { position: relative; margin-top: 0.6rem; }
+.trend-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.trend-chart .grid { stroke: #ece7dc; stroke-width: 1; }
+.trend-chart .axis { fill: var(--soft); font-size: 13px; }
+.trend-chart .band { fill: var(--green-soft); }
+.trend-chart .line { fill: none; stroke: var(--green); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-chart .dot { fill: var(--green); stroke: #fff; stroke-width: 2; }
+.trend-chart .focus { fill: #fff; stroke: var(--green); stroke-width: 2.5; pointer-events: none; }
+.trend-chart .cross { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.trend-chart .end-label { fill: var(--ink); font-size: 14px; font-weight: 600; }
+.trend-chart .hit { fill: transparent; cursor: crosshair; }
+.tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); background: var(--ink); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.6rem; border-radius: 0.35rem; white-space: nowrap; pointer-events: none; }
+.trend-table table { margin-top: 0.4rem; font-size: 0.88rem; }
+
+@media (max-width: 900px) { .stats { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 560px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- Choose what to share (insights.js) ---------- */
+#insights-read { margin-top: 0.6rem; }
+.share-choice { background: rgba(255, 255, 255, 0.7); border: 1px solid #cfe0d8; border-radius: 0.6rem; padding: 0.8rem 1rem; margin: 0.8rem 0; }
+.choice-title { margin: 0 0 0.5rem; font-weight: 700; font-size: 0.9rem; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.choices label { display: inline-flex; align-items: center; gap: 0.4rem; background: #fff; border: 1px solid var(--line); border-radius: 2rem; padding: 0.3rem 0.8rem 0.3rem 0.55rem; font-size: 0.88rem; cursor: pointer; }
+.choices label:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
+.choices input { accent-color: var(--green); width: 1rem; height: 1rem; margin: 0; }
+.share-preview { margin-top: 0.6rem; }
+.share-preview > div { margin-top: 0.5rem; background: #fff; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.6rem 0.9rem; max-height: 22rem; overflow: auto; }
+.preview-who { margin: 0 0 0.4rem; font-weight: 600; }
+.preview-section { padding: 0.45rem 0; border-top: 1px solid #f0ece3; font-size: 0.9rem; }
+.preview-section ul { margin-top: 0.2rem; }
+.preview-section li { padding: 0.2rem 0 0.2rem 1rem; border: 0; }
+.preview-section li::before { top: 0.65rem; }
+.preview-section.left-out strong { color: var(--soft); text-decoration: line-through; }
