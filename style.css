@@ -289,3 +289,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .stat-value { margin: 0.25rem 0 0.15rem; }
 .pass { gap: 0; }
 #qr:not(:empty) { margin-left: 1.5rem; }
+
+/* ---------- Outdated and incomplete data ---------- */
+.age-tag { display: block; width: fit-content; margin-top: 0.15rem; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--amber); background: var(--amber-soft); padding: 0.05rem 0.45rem; border-radius: 0.3rem; }
+.caution { margin: 0 0 0.6rem; padding: 0.55rem 0.75rem; font-size: 0.85rem; line-height: 1.45; color: #4d3600; background: var(--amber-soft); border-left: 3px solid #c98a1a; border-radius: 0.35rem; }
+.note.warn { color: var(--amber); }

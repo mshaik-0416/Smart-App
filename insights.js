@@ -39,6 +39,7 @@
 
     polishResults(data.results);
     ["problems", "allergies", "medications", "immunizations"].forEach(polishList);
+    addMedicationCaution(data.medications);
     setupStepBar();
     addPrintButton();
   }
@@ -125,6 +126,16 @@
       clamp.title = value;
       valueCell.appendChild(clamp);
       dateCell.classList.add("nowrap");
+      // Outdated data: say so when the newest value is more than a year old.
+      var when = Date.parse(obsDate(rowsObs[i]));
+      if (when && Date.now() - when > 365 * 864e5) {
+        var old = document.createElement("span");
+        old.className = "age-tag";
+        old.textContent = "Over a year old";
+        old.title = "This is the newest value in the record, but it may not reflect today.";
+        dateCell.appendChild(old);
+        row.classList.add("is-old");
+      }
     });
 
     var LIMIT = 10, current = "All", expanded = false;
@@ -146,6 +157,12 @@
       bar.appendChild(b);
     });
     holder.insertBefore(bar, table);
+    var oldCount = rows.filter(function (r) { return r.classList.contains("is-old"); }).length;
+    if (oldCount) {
+      var oldNote = note(oldCount + " of these " + rows.length + " tests were last done more than a year ago. They are the newest values in the record, but may not show how you are today.");
+      oldNote.classList.add("warn");
+      holder.insertBefore(oldNote, bar.nextSibling);
+    }
 
     var footer = document.createElement("div");
     footer.className = "table-foot";
@@ -240,6 +257,20 @@
       }));
       list.insertAdjacentElement("afterend", wrap);
     }
+  }
+
+  // ---------- Incomplete data: a prescription is not proof of taking it ----------
+
+  function addMedicationCaution(result) {
+    var list = document.getElementById("medications");
+    if (!list || document.getElementById("med-caution") || result.error || !result.items.length) return;
+    var box = document.createElement("p");
+    box.id = "med-caution";
+    box.className = "caution";
+    box.textContent = "These are prescriptions in your record (MedicationRequest). A prescription shows a medicine was ordered. "
+      + "It does not confirm you are taking it now, and it will not include medicines from other clinics or over the counter. "
+      + "Bring your actual medicine list to the visit.";
+    list.insertAdjacentElement("beforebegin", box);
   }
 
   // ---------- Step bar: highlight the step on screen ----------
@@ -435,7 +466,7 @@
       "of " + data.problems.items.length + " problems listed", "#step-check", "i-problems"));
     wrap.appendChild(tile("Allergies", data.allergies, data.allergies.items.length,
       data.allergies.items.length ? "recorded" : "none recorded, not \u201cno allergies\u201d", "#step-check", "i-allergy"));
-    wrap.appendChild(tile("Active medicines", data.medications, Object.keys(medNames).length,
+    wrap.appendChild(tile("Active prescriptions", data.medications, Object.keys(medNames).length,
       data.medications.items.length + " prescriptions loaded", "#step-check", "i-meds"));
     wrap.appendChild(tile("Vaccines", data.immunizations, data.immunizations.items.length,
       "doses recorded", "#step-check", "i-vaccine"));

@@ -89,6 +89,10 @@ Library: [`fhirclient` 3.0.1](http://docs.smarthealthit.org/client-js/) (SMART's
 | **Starting authorization** | `FHIR.oauth2.authorize({...})` in `launch.html`. It reads the discovery document, creates a PKCE code verifier/challenge and a `state` value, saves them in `sessionStorage`, and redirects the browser to the authorization endpoint. |
 | **Completing authorization** | `FHIR.oauth2.ready()` in `index.html`. It checks `state`, then POSTs the authorization `code` plus the PKCE verifier to the token endpoint and receives the **access token** (and the patient ID). It returns a `client` that adds `Authorization: Bearer <token>` to every FHIR request. |
 
+| **OpenID Connect (OIDC)** | The `openid fhirUser` scopes make the token response also include an **id_token**: a signed statement of *who signed in* (`fhirUser`, for example `Patient/123`). The access token says *what the app may read*; the id_token says *who the user is*. The app never displays either token. |
+| **PKCE** | Before redirecting, fhirclient makes a random **code verifier**, keeps it in `sessionStorage`, and sends only its hash (the **code challenge**, S256). At the token step it sends the verifier. If someone stole the authorization code from the URL, they could not exchange it without the verifier. This matters because a public browser app has no client secret. |
+| **What fhirclient does vs. my code** | fhirclient does discovery, PKCE, `state`, the redirect, the code-for-token exchange, storing the token and adding `Authorization: Bearer …` to requests. My code chooses the server, client ID, scopes and redirect URI (`launch.html`), and decides which FHIR requests to make and how to show the results (`index.html`). |
+
 The flow: `launch.html` → redirect to sandbox login (authorization endpoint) → patient picks a test patient and approves → redirect back to `index.html?code=…` → `ready()` exchanges the code for an access token → the app requests Patient, Observation, Condition, etc. with that token.
 
 ## Requirement 4: Accurate and understandable information
@@ -100,6 +104,8 @@ The flow: `launch.html` → redirect to sandbox login (authorization endpoint) �
   - **Nothing found:** "None recorded in this record". For allergies the app adds: *"This does not confirm 'no known allergies'. Tell your care team about any allergies you have."*
   - **More data than loaded:** "Showing the first 50 … The record has more that this app does not load yet."
 - Fields that are missing say so (for example "Date not recorded", "birth date not recorded").
+- **Incomplete data, a concrete example:** a `MedicationRequest` records that a medicine was *prescribed*. It does not confirm the patient is taking it, and it leaves out medicines from other clinics or bought over the counter. The Medications card says this in a highlighted note, and the count is labelled "Active prescriptions", not "medicines you take".
+- **Outdated data, a concrete example:** for "Mr. Bret Abdul Hayes", 28 of 29 latest results were last measured more than a year ago. Each one gets an "Over a year old" tag, and a note above the table says how many, so an old cholesterol value is not read as today's.
 - In the shared IPS, an empty section has an `emptyReason` that says whether it was empty or could not be retrieved.
 
 ## Requirement 5: Responsible development
