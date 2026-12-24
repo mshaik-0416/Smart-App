@@ -6,112 +6,36 @@
   <title>My Visit Prep | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-  <style>
-    :root {
-      --paper: #f6f3ec;
-      --card: #ffffff;
-      --ink: #1f2a2a;
-      --soft: #5b6664;
-      --line: #e3ddd0;
-      --green: #1f5f56;
-      --green-soft: #e4efe9;
-      --amber: #8a5a00;
-      --amber-soft: #fbf1dc;
-      --red: #8a1f1f;
-      --red-soft: #fbe4e2;
-      --blue: #1f3f8a;
-      --blue-soft: #e3ebfb;
-    }
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    body { margin: 0; background: var(--paper); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
-    main { max-width: 62rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
-    h1, h2, .serif { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 600; letter-spacing: -0.01em; }
-    h1 { font-size: 2.4rem; line-height: 1.1; margin: 0; }
-    h2 { font-size: 1.25rem; margin: 0 0 0.6rem; }
-    a { color: var(--green); }
-    button, textarea { font: inherit; }
-    ul { margin: 0; padding: 0; list-style: none; }
-    code { font-size: 0.82rem; word-break: break-all; }
-    .brand { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; padding-bottom: 1.2rem; border-bottom: 2px solid var(--ink); }
-    .brand .tag { color: var(--soft); font-size: 0.95rem; }
-
-    /* Signed-out welcome: a checklist of what the visit prep covers */
-    .welcome { display: grid; grid-template-columns: 1.2fr 1fr; gap: 2rem; margin-top: 2rem; align-items: start; }
-    .welcome .lead { font-size: 1.2rem; margin: 0 0 1.5rem; }
-    .checklist { background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.25rem 1.5rem; }
-    .checklist li { padding: 0.55rem 0 0.55rem 2rem; position: relative; border-bottom: 1px dashed var(--line); }
-    .checklist li:last-child { border-bottom: 0; }
-    .checklist li::before { content: "✓"; position: absolute; left: 0; top: 0.5rem; width: 1.35rem; height: 1.35rem; border-radius: 0.3rem; background: var(--green-soft); color: var(--green); font-weight: 700; font-size: 0.85rem; display: grid; place-items: center; }
-    .start { display: inline-block; background: var(--green); color: #fff; text-decoration: none; font-weight: 600; padding: 0.8rem 1.4rem; border-radius: 0.5rem; }
-    .start:hover { background: #174a43; }
-    .small-links { margin-top: 1rem; font-size: 0.9rem; color: var(--soft); }
-
-    /* Signed-in view */
-    .notice { background: var(--amber-soft); color: #4d3600; border-radius: 0.5rem; padding: 0.7rem 1rem; font-size: 0.9rem; margin: 1.5rem 0 0; }
-    .patient { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 1.5rem; padding: 1.1rem 1.4rem; background: var(--green); color: #fff; border-radius: 0.75rem; }
-    .patient .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.8; margin: 0; }
-    .patient #identity { font-size: 1.15rem; margin: 0.15rem 0 0; }
-    .patient a { color: #fff; font-size: 0.9rem; border: 1px solid rgba(255,255,255,0.5); padding: 0.35rem 0.8rem; border-radius: 0.4rem; text-decoration: none; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.2rem 1.4rem; margin-top: 1.25rem; }
-    .step { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 0.2rem; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.25rem; }
-    .grid > *, .pass > * { min-width: 0; }
-    #latest-results { overflow-x: auto; }
-    .card li { padding: 0.45rem 0; border-bottom: 1px solid #f0ece3; }
-    .card li:last-child { border-bottom: 0; }
-    table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
-    th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #f0ece3; vertical-align: top; }
-    thead th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--soft); border-bottom: 2px solid var(--line); }
-    tbody tr:nth-child(even) { background: #faf8f3; }
-    details { margin-top: 0.8rem; }
-    summary { cursor: pointer; color: var(--green); font-weight: 600; }
-    details ul { margin-top: 0.4rem; font-size: 0.92rem; }
-    .error { color: var(--red); }
-    .warn { color: var(--amber); }
-    .muted { color: var(--soft); }
-    .note { font-size: 0.88rem; color: var(--soft); margin: 0.4rem 0 0; }
-    .note:empty { display: none; }
-    .flag { font-weight: 700; font-size: 0.8rem; padding: 0.1rem 0.5rem; border-radius: 1rem; }
-    .flag-high { background: var(--red-soft); color: var(--red); }
-    .flag-low { background: var(--blue-soft); color: var(--blue); }
-
-    /* Visit pass: the QR code to bring to the appointment */
-    .pass { display: grid; grid-template-columns: 1fr auto; gap: 1.5rem; align-items: center; border: 2px dashed var(--green); background: var(--green-soft); }
-    .pass button { background: var(--green); color: #fff; border: 0; border-radius: 0.5rem; padding: 0.7rem 1.2rem; font-weight: 600; cursor: pointer; }
-    .pass button:hover { background: #174a43; }
-    .pass textarea { width: 100%; min-height: 4.5rem; margin-top: 0.6rem; font-size: 0.8rem; border: 1px solid var(--line); border-radius: 0.4rem; padding: 0.5rem; }
-    #qr { display: none; margin: 0; padding: 0.75rem; background: #fff; border-radius: 0.5rem; }
-    #connection { background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.9rem 1.4rem; margin-top: 1.25rem; }
-    #connection table { margin-top: 0.6rem; font-size: 0.88rem; }
-    #connection th { width: 30%; color: var(--soft); font-weight: 600; }
-
-    @media (max-width: 720px) {
-      .welcome, .grid, .pass { grid-template-columns: 1fr; }
-      h1 { font-size: 2rem; }
-    }
-  </style>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
     <header class="brand">
-      <h1>My Visit Prep</h1>
+      <h1><span class="logo" aria-hidden="true"></span>My Visit Prep</h1>
       <span class="tag">Your record, ready before the appointment</span>
     </header>
 
-    <section id="signed-out" class="welcome">
-      <div>
-        <p class="lead">Get ready for your next appointment. Sign in as the patient to see your latest test results, health problems, allergies, medications and immunizations on one page, then share them with a QR code instead of filling out a clipboard.</p>
-        <a class="start" href="./launch.html">Sign in and start visit prep</a>
-        <p class="small-links">Uses synthetic test patients only · <a href="./health.html">Health check</a></p>
+    <section id="signed-out">
+      <div class="welcome">
+        <div>
+          <p class="lead">Get ready for your next appointment. Sign in as the patient to see your latest test results, health problems, allergies, medications and immunizations on one page, then share them with a QR code instead of filling out a clipboard.</p>
+          <a class="start" href="./launch.html">Sign in and start visit prep</a>
+          <p class="small-links">Uses synthetic test patients only · <a href="./health.html">Health check</a></p>
+          <div class="hero-art"><span class="pill">SMART on FHIR</span><span class="pill">FHIR R4</span><span class="pill">International Patient Summary</span></div>
+        </div>
+        <ul class="checklist">
+          <li>Your latest test results, newest first</li>
+          <li>Health problems and allergies</li>
+          <li>Medications, grouped and easy to read</li>
+          <li>Immunizations with dates</li>
+          <li>A QR code to share at check-in</li>
+        </ul>
       </div>
-      <ul class="checklist">
-        <li>Your latest test results, newest first</li>
-        <li>Health problems and allergies</li>
-        <li>Medications, grouped and easy to read</li>
-        <li>Immunizations with dates</li>
-        <li>A QR code to share at check-in</li>
-      </ul>
+      <div class="how">
+        <div><h3 class="ico i-lock">Sign in securely</h3><p>Choose a test patient at the SMART sandbox and approve read-only access.</p></div>
+        <div><h3 class="ico i-problems">Review your record</h3><p>Check results, problems, allergies, medications and vaccines in one place.</p></div>
+        <div><h3 class="ico i-share">Share at check-in</h3><p>Show a QR code so the clinic can open your summary. No clipboard.</p></div>
+      </div>
     </section>
 
     <section id="record" hidden>
@@ -119,15 +43,24 @@
 
       <div class="patient">
         <div>
-          <p class="label">Preparing for a visit</p>
-          <p id="identity" class="serif"></p>
+          <span class="avatar" aria-hidden="true"></span>
+          <div>
+            <p class="label">Preparing for a visit</p>
+            <p id="identity" class="serif"></p>
+          </div>
         </div>
         <a href="./" id="sign-out">Sign out</a>
       </div>
 
-      <section class="card">
+      <nav class="steps" aria-label="Visit prep steps">
+        <a href="#step-review"><b>1</b><span>Review results</span></a>
+        <a href="#step-check"><b>2</b><span>Check your record</span></a>
+        <a href="#step-share"><b>3</b><span>Share at check-in</span></a>
+      </nav>
+
+      <section class="card accent" id="step-review">
         <span class="step">Step 1 · Review</span>
-        <h2>Latest results</h2>
+        <h2 class="ico i-results">Latest results</h2>
         <p class="note">Your most recent value for each test, newest first. "High" or "Low" appears only when the record includes a reference range or interpretation.</p>
         <div id="latest-results"></div>
         <details>
@@ -137,37 +70,38 @@
         <p id="results-note" class="note"></p>
       </section>
 
-      <div class="grid">
+      <div class="grid" id="step-check">
         <section class="card">
           <span class="step">Step 2 · Check</span>
-          <h2>Problems</h2>
+          <h2 class="ico i-problems">Problems</h2>
           <ul id="problems"></ul>
           <p id="problems-note" class="note"></p>
         </section>
-        <section class="card">
+        <section class="card accent warn-accent">
           <span class="step">Step 2 · Check</span>
-          <h2>Allergies</h2>
+          <h2 class="ico i-allergy">Allergies</h2>
           <ul id="allergies"></ul>
           <p id="allergies-note" class="note"></p>
         </section>
         <section class="card">
           <span class="step">Step 2 · Check</span>
-          <h2>Medications</h2>
+          <h2 class="ico i-meds">Medications</h2>
           <ul id="medications"></ul>
           <p id="medications-note" class="note"></p>
         </section>
         <section class="card">
           <span class="step">Step 2 · Check</span>
-          <h2>Immunizations</h2>
+          <h2 class="ico i-vaccine">Immunizations</h2>
           <ul id="immunizations"></ul>
           <p id="immunizations-note" class="note"></p>
         </section>
       </div>
 
-      <section class="card pass">
+      <section class="card pass" id="step-share">
+        <span class="ribbon">Show at check-in</span>
         <div>
           <span class="step">Step 3 · Share</span>
-          <h2>SMART Health Link</h2>
+          <h2 class="ico i-share">SMART Health Link</h2>
           <p class="muted">Creates a SMART Health Link and hosts the encrypted summary on the public SHL demo server so you can scan right away. Demo only: a real app would host the file on its own protected server.</p>
           <p><button id="share" type="button">Create health link</button></p>
           <p id="share-status" class="muted"></p>
@@ -177,7 +111,7 @@
       </section>
 
       <details id="connection">
-        <summary>Connection details (SMART on FHIR)</summary>
+        <summary class="ico i-link">Connection details (SMART on FHIR)</summary>
         <table>
           <tbody id="connection-table"></tbody>
         </table>
@@ -186,6 +120,7 @@
     </section>
 
     <p id="error" class="error" hidden></p>
+    <footer class="foot"><span>My Visit Prep · SMART on FHIR patient app</span><span>Synthetic test data only · Not medical advice</span></footer>
   </main>
   <script>
     var params = new URLSearchParams(location.search);
