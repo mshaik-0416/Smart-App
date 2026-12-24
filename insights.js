@@ -36,6 +36,246 @@
 
     var shareButton = document.getElementById("share");
     shareButton.parentNode.insertAdjacentElement("beforebegin", buildShareChoice(data));
+
+    polishResults(data.results);
+    ["problems", "allergies", "medications", "immunizations"].forEach(polishList);
+    setupStepBar();
+    addPrintButton();
+  }
+
+  // ---------- Shared helpers for the polish below ----------
+
+  // How much a series changes relative to its size (0 = flat).
+  function spread(s) {
+    var vals = s.points.map(function (p) { return p.valueQuantity.value; });
+    var hi = Math.max.apply(null, vals), lo = Math.min.apply(null, vals);
+    return hi === lo ? 0 : (hi - lo) / (Math.abs(hi) || 1);
+  }
+
+  function category(obs) {
+    var codes = [];
+    (obs.category || []).forEach(function (c) {
+      (c.coding || []).forEach(function (cd) { codes.push(cd.code); });
+    });
+    if (codes.indexOf("laboratory") !== -1) return "Lab";
+    if (codes.indexOf("vital-signs") !== -1) return "Vital";
+    if (codes.indexOf("survey") !== -1) return "Survey";
+    return "Other";
+  }
+
+  // "Cholesterol in HDL [Mass/volume] in Serum or Plasma" -> "Cholesterol in HDL"
+  function tidyName(name) {
+    // Keeps short codes such as [AUDIT-C] or [PRAPARE]; drops unit notes such as [Mass/volume].
+    var short = name.replace(/\s*\[([^\]]*)\]/g, function (all, inner) { return /^[A-Z0-9-]+$/.test(inner) ? all : ""; }).replace(/\s+in (Serum|Plasma|Blood|Serum or Plasma|Red Blood Cells)( by .*)?$/i, "").trim();
+    return short || name;
+  }
+
+  function moreButton(total, shown, onToggle) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-soft more";
+    var open = false;
+    function label() { button.textContent = open ? "Show fewer" : "Show all " + total; }
+    button.addEventListener("click", function () { open = !open; label(); onToggle(open); });
+    label();
+    return button;
+  }
+
+  // ---------- Latest results: category filter, tidy rows, show 10 first ----------
+
+  function polishResults(result) {
+    var holder = document.getElementById("latest-results");
+    var table = holder.querySelector("table");
+    if (!table || result.error) return;
+    table.classList.add("results-table");
+
+    // Same choice of rows as showLatestResults() in index.html: newest value per test.
+    var seen = {}, rowsObs = [];
+    sortNewestFirst(result.items).forEach(function (obs) {
+      var key = codeKey(obs.code);
+      if (!key || seen[key] || !hasValue(obs)) return;
+      seen[key] = true;
+      rowsObs.push(obs);
+    });
+    var rows = Array.prototype.slice.call(table.tBodies[0].rows);
+    if (rows.length !== rowsObs.length) return;
+
+    var counts = { All: rows.length };
+    rows.forEach(function (row, i) {
+      var cat = category(rowsObs[i]);
+      row.dataset.cat = cat;
+      counts[cat] = (counts[cat] || 0) + 1;
+      var nameCell = row.cells[0], valueCell = row.cells[1], dateCell = row.cells[2];
+      var full = nameCell.textContent;
+      nameCell.textContent = "";
+      var nm = document.createElement("span");
+      nm.className = "test-name";
+      nm.textContent = tidyName(full);
+      nm.title = full;
+      var tag = document.createElement("span");
+      tag.className = "cat cat-" + cat.toLowerCase();
+      tag.textContent = { Lab: "Lab", Vital: "Vital sign", Survey: "Questionnaire", Other: "Other" }[cat];
+      nameCell.appendChild(nm);
+      nameCell.appendChild(tag);
+      var value = valueCell.textContent;
+      valueCell.textContent = "";
+      var clamp = document.createElement("span");
+      clamp.className = "clamp";
+      clamp.textContent = value;
+      clamp.title = value;
+      valueCell.appendChild(clamp);
+      dateCell.classList.add("nowrap");
+    });
+
+    var LIMIT = 10, current = "All", expanded = false;
+    var bar = document.createElement("div");
+    bar.className = "filters";
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", "Filter results by type");
+    ["All", "Lab", "Vital", "Survey", "Other"].forEach(function (cat) {
+      if (!counts[cat]) return;
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip" + (cat === "All" ? " is-on" : "");
+      b.textContent = { All: "All", Lab: "Lab tests", Vital: "Vital signs", Survey: "Questionnaires", Other: "Other" }[cat] + " " + counts[cat];
+      b.addEventListener("click", function () {
+        current = cat;
+        bar.querySelectorAll(".chip").forEach(function (c) { c.classList.toggle("is-on", c === b); });
+        apply();
+      });
+      bar.appendChild(b);
+    });
+    holder.insertBefore(bar, table);
+
+    var footer = document.createElement("div");
+    footer.className = "table-foot";
+    holder.appendChild(footer);
+
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "btn-soft more";
+    toggle.addEventListener("click", function () { expanded = !expanded; apply(); });
+    footer.appendChild(toggle);
+
+    function apply() {
+      var visible = rows.filter(function (r) { return current === "All" || r.dataset.cat === current; });
+      rows.forEach(function (r) { r.classList.add("is-filtered"); r.classList.remove("is-collapsed"); });
+      visible.forEach(function (r, i) {
+        r.classList.remove("is-filtered");
+        r.classList.toggle("is-collapsed", !expanded && i >= LIMIT);
+      });
+      toggle.hidden = visible.length <= LIMIT;
+      toggle.textContent = expanded ? "Show fewer" : "Show all " + visible.length + " tests";
+    }
+    apply();
+  }
+
+  // ---------- Problems, allergies, medications, immunizations ----------
+
+  var STATUS = /^(.*) \((active|resolved|inactive|remission|recurrence|relapse|stopped|completed|on-hold|cancelled|entered-in-error|draft|unknown|status not recorded)(?:, ([^)]*))?\)(.*)$/i;
+
+  function polishList(id) {
+    var list = document.getElementById(id);
+    if (!list) return;
+    var items = Array.prototype.slice.call(list.children).filter(function (li) { return !li.classList.contains("error"); });
+    items.forEach(function (li) {
+      var text = li.textContent;
+      if (text === "None recorded in this record") { li.classList.add("empty-item"); return; }
+      var name = text, status = "", meta = "";
+      var m = text.match(STATUS);
+      if (m) {
+        name = m[1];
+        status = m[2].toLowerCase();
+        meta = [m[3], m[4].replace(/^[,\s]+/, "")].filter(Boolean).join(" · ");
+      } else if (text.indexOf(" \u2014 ") !== -1) {
+        name = text.split(" \u2014 ")[0];
+        meta = text.split(" \u2014 ").slice(1).join(" \u2014 ");
+      }
+      li.textContent = "";
+      li.classList.add("rich");
+      var top = document.createElement("span");
+      top.className = "item-top";
+      var nm = document.createElement("span");
+      nm.className = "item-name";
+      nm.textContent = name.replace(/ \((disorder|finding|situation)\)$/i, "");
+      top.appendChild(nm);
+      if (status) {
+        var pill = document.createElement("span");
+        pill.className = "status status-" + (/(active|recurrence|relapse|on-hold)/.test(status) ? "on" : "off");
+        pill.textContent = status;
+        top.appendChild(pill);
+      }
+      li.appendChild(top);
+      if (meta) {
+        var sub = document.createElement("span");
+        sub.className = "item-meta";
+        sub.textContent = meta;
+        li.appendChild(sub);
+      }
+    });
+
+    // Problems: active first. Immunizations: newest first. Order within a group is kept.
+    if (id === "problems" || id === "immunizations") {
+      var keyed = items.map(function (li, i) {
+        var pill = li.querySelector(".status");
+        var meta = li.querySelector(".item-meta");
+        var when = meta ? Date.parse(meta.textContent.replace(/^since /, "")) || 0 : 0;
+        return { li: li, i: i, active: pill && pill.classList.contains("status-on") ? 0 : 1, when: when };
+      });
+      keyed.sort(function (a, b) {
+        if (id === "problems") return a.active - b.active || a.i - b.i;
+        return b.when - a.when || a.i - b.i;
+      });
+      items = keyed.map(function (k) { return k.li; });
+      items.forEach(function (li) { list.appendChild(li); });
+    }
+
+    var LIMIT = 6;
+    if (items.length > LIMIT) {
+      items.forEach(function (li, i) { if (i >= LIMIT) li.classList.add("is-collapsed"); });
+      var wrap = document.createElement("div");
+      wrap.className = "list-foot";
+      wrap.appendChild(moreButton(items.length, LIMIT, function (open) {
+        items.forEach(function (li, i) { if (i >= LIMIT) li.classList.toggle("is-collapsed", !open); });
+      }));
+      list.insertAdjacentElement("afterend", wrap);
+    }
+  }
+
+  // ---------- Step bar: highlight the step on screen ----------
+
+  function setupStepBar() {
+    var links = Array.prototype.slice.call(document.querySelectorAll(".steps a"));
+    if (!links.length || !("IntersectionObserver" in window)) return;
+    links[0].classList.add("is-on");
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        links.forEach(function (a) { a.classList.toggle("is-on", a.getAttribute("href") === "#" + entry.target.id); });
+      });
+    }, { rootMargin: "-30% 0px -60% 0px" });
+    ["step-review", "step-check", "step-share"].forEach(function (id) {
+      var node = document.getElementById(id);
+      if (node) observer.observe(node);
+    });
+  }
+
+  // ---------- Print a paper copy for the visit ----------
+
+  function addPrintButton() {
+    if (document.getElementById("print-summary")) return;
+    var signOut = document.getElementById("sign-out");
+    var actions = document.createElement("div");
+    actions.className = "banner-actions";
+    var button = document.createElement("button");
+    button.type = "button";
+    button.id = "print-summary";
+    button.className = "btn-ghost";
+    button.textContent = "Print summary";
+    button.addEventListener("click", function () { window.print(); });
+    signOut.parentNode.insertBefore(actions, signOut);
+    actions.appendChild(button);
+    actions.appendChild(signOut);
   }
 
   // ---------- Choose what to share ----------
@@ -221,7 +461,7 @@
       a.classList.add("stat-error");
     } else {
       value.textContent = count + (result.truncated ? "+" : "");
-      sub.textContent = result.truncated ? detail + " (first page only)" : detail;
+      sub.textContent = result.truncated ? detail.replace(/^(\d+) (\w+) loaded$/, "first $1 $2 loaded") : detail;
     }
     a.appendChild(name);
     a.appendChild(value);
@@ -249,9 +489,17 @@
       var g = groups[key];
       var unit = Object.keys(g.byUnit).sort(function (a, b) { return g.byUnit[b].length - g.byUnit[a].length; })[0];
       var points = g.byUnit[unit].slice().sort(function (a, b) { return obsDate(a).localeCompare(obsDate(b)); });
-      if (points.length >= 2) series.push({ key: key, name: g.name, unit: unit, points: points });
+      if (points.length >= 2) {
+        var vals = points.map(function (p) { return p.valueQuantity.value; });
+        series.push({ key: key, name: g.name, unit: unit, points: points, cat: category(points[0]),
+          varies: Math.max.apply(null, vals) !== Math.min.apply(null, vals) });
+      }
     });
-    series.sort(function (a, b) { return b.points.length - a.points.length || a.name.localeCompare(b.name); });
+    var rank = { Lab: 0, Vital: 1, Survey: 2, Other: 3 };
+    series.sort(function (a, b) {
+      var sa = /score/i.test(a.unit) ? 1 : 0, sb = /score/i.test(b.unit) ? 1 : 0;
+      return rank[a.cat] - rank[b.cat] || sa - sb || b.points.length - a.points.length || spread(b) - spread(a) || a.name.localeCompare(b.name);
+    });
     return series;
   }
 
@@ -280,11 +528,18 @@
 
     var select = document.createElement("select");
     select.setAttribute("aria-label", "Choose a test to chart");
+    var groups = {};
     series.forEach(function (s, i) {
+      var label = { Lab: "Lab tests", Vital: "Vital signs", Survey: "Questionnaires", Other: "Other" }[s.cat];
+      if (!groups[label]) {
+        groups[label] = document.createElement("optgroup");
+        groups[label].label = label;
+        select.appendChild(groups[label]);
+      }
       var option = document.createElement("option");
       option.value = String(i);
-      option.textContent = s.name + " (" + s.points.length + ")";
-      select.appendChild(option);
+      option.textContent = tidyName(s.name) + " · " + s.points.length + " values";
+      groups[label].appendChild(option);
     });
     head.appendChild(select);
 
@@ -350,13 +605,21 @@
     ticks.forEach(function (v) {
       svg.appendChild(el("line", { x1: m.left, x2: m.left + iw, y1: y(v), y2: y(v), class: "grid" }));
       var label = el("text", { x: m.left - 8, y: y(v) + 4, class: "axis", "text-anchor": "end" });
-      label.textContent = fmt(v);
+      label.textContent = fmt(v, ticks[1] - ticks[0]);
       svg.appendChild(label);
     });
-    [t0, t1].forEach(function (t, i) {
-      var label = el("text", { x: x(t), y: H - 8, class: "axis", "text-anchor": i ? "end" : "start" });
-      label.textContent = shortDate(new Date(t).toISOString());
+    var lastX = -Infinity;
+    times.forEach(function (t, i) {
+      var px = x(t), isEnd = i === times.length - 1;
+      if (px - lastX < 80 && !isEnd) return;
+      if (isEnd && px - lastX < 80 && i > 0) {
+        var prev = svg.querySelector(".axis.date:last-of-type");
+        if (prev && times.length > 1) prev.remove();
+      }
+      var label = el("text", { x: px, y: H - 8, class: "axis date", "text-anchor": i === 0 ? "start" : isEnd ? "end" : "middle" });
+      label.textContent = shortDate(obsDate(s.points[i]));
       svg.appendChild(label);
+      lastX = px;
     });
 
     var d = s.points.map(function (p, i) { return (i ? "L" : "M") + x(times[i]).toFixed(1) + " " + y(values[i]).toFixed(1); }).join(" ");
@@ -435,7 +698,11 @@
   // ---------- small helpers ----------
 
   function niceTicks(lo, hi, count) {
-    if (lo === hi) { lo -= 1; hi += 1; }
+    // A minimum span of 10% of the value stops tiny changes (30.19 vs 30.21)
+    // from being drawn as a steep rise.
+    var mid = (lo + hi) / 2, minSpan = Math.max(Math.abs(mid) * 0.1, 1);
+    if (hi - lo < minSpan) { lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+    if (lo < 0 && Math.min(lo, hi) >= -minSpan && mid > 0) { hi -= lo; lo = 0; }
     var span = hi - lo;
     var step = Math.pow(10, Math.floor(Math.log10(span / count)));
     [1, 2, 2.5, 5, 10].some(function (f) {
@@ -448,8 +715,9 @@
     return out;
   }
 
-  function fmt(v) {
-    return Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  function fmt(v, step) {
+    var decimals = step ? Math.min(2, Math.max(0, -Math.floor(Math.log10(step) + 1e-9))) : (Math.abs(v) >= 100 ? 0 : 1);
+    return v.toFixed(decimals);
   }
 
   function shortDate(value) {
