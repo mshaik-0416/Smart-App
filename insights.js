@@ -1,5 +1,5 @@
 // Record counts, lab trend chart and "choose what to share" for My Visit Prep.
-// Kept in its own file so index.html (and its line numbers) stay unchanged.
+// Kept in its own file to separate presentation logic from SMART retrieval.
 // It reads the `summary` object that index.html loads and reuses its helpers
 // (codeKey, codeText, obsDate, formatDate, quantityText, flagFor).
 (function () {
@@ -14,7 +14,7 @@
   function render(data) {
     var old = document.getElementById("insights-stats");
     if (old) old.remove();
-    ["insights-trend", "insights-read", "share-choice"].forEach(function (id) {
+    ["insights-trend", "insights-read", "share-choice", "visit-checklist"].forEach(function (id) {
       var node = document.getElementById(id);
       if (node) node.remove();
     });
@@ -33,9 +33,11 @@
       + ". The date next to each item is when it happened.");
     read.id = "insights-read";
     document.getElementById("insights-stats").insertAdjacentElement("afterend", read);
+    read.insertAdjacentElement("afterend", buildVisitChecklist(data));
 
     var shareButton = document.getElementById("share");
     shareButton.parentNode.insertAdjacentElement("beforebegin", buildShareChoice(data));
+    document.getElementById("share-choice").dispatchEvent(new Event("refresh-preview"));
 
     polishResults(data.results);
     ["problems", "allergies", "medications", "immunizations"].forEach(polishList);
@@ -218,7 +220,7 @@
       top.appendChild(nm);
       if (status) {
         var pill = document.createElement("span");
-        pill.className = "status status-" + (/(active|recurrence|relapse|on-hold)/.test(status) ? "on" : "off");
+        pill.className = "status status-" + (/^(active|recurrence|relapse|on-hold)$/.test(status) ? "on" : "off");
         pill.textContent = status;
         top.appendChild(pill);
       }
@@ -359,7 +361,7 @@
       var input = document.createElement("input");
       input.type = "checkbox";
       input.value = sec.key;
-      input.checked = true;
+      input.checked = false;
       label.appendChild(input);
       var text = document.createElement("span");
       text.textContent = sec.label + " (" + (result.error ? "not loaded" : result.items.length + (result.truncated ? "+" : "")) + ")";
@@ -368,7 +370,7 @@
     });
     box.appendChild(list);
 
-    var fixed = note("Your name, gender and birth date are always included so the clinic knows whose summary it is.");
+    var fixed = note("Select the sections you want to share. Name, gender and birth date (if recorded) are included for identification. Source patient identifiers, contact details and addresses are excluded.");
     box.appendChild(fixed);
 
     var preview = document.createElement("details");
@@ -382,14 +384,12 @@
 
     function refresh() {
       fillPreview(body, data);
-      var link = document.getElementById("share-link");
-      if (link && !link.hidden) {
-        document.getElementById("share-status").textContent =
-          "You changed what to share. Click \u201cCreate health link\u201d again to make a new link with these choices.";
-      }
     }
-    list.addEventListener("change", refresh);
-    fillPreview(body, data);
+    list.addEventListener("change", function () {
+      refresh();
+      if (typeof window.invalidateShare === "function") window.invalidateShare();
+    });
+    box.addEventListener("refresh-preview", refresh);
     return box;
   }
 
@@ -424,19 +424,51 @@
       } else {
         title.textContent = sec.label + " (" + result.items.length + ")";
         var ul = document.createElement("ul");
-        result.items.slice(0, 3).forEach(function (item) {
+        result.items.forEach(function (item) {
           var li = document.createElement("li");
           li.textContent = sec.line(item, data) || "Unnamed entry";
           ul.appendChild(li);
         });
         block.appendChild(ul);
-        if (result.items.length > 3) {
-          detail.textContent = "and " + (result.items.length - 3) + " more";
+        if (result.truncated) {
+          detail.textContent = "Only the first page was retrieved; more entries may exist.";
           block.appendChild(detail);
         }
       }
       body.appendChild(block);
     });
+  }
+
+  // ---------- Patient-owned appointment preparation ----------
+  function buildVisitChecklist(data) {
+    var box = document.createElement("section");
+    box.id = "visit-checklist";
+    box.className = "card visit-checklist";
+    var heading = document.createElement("h2");
+    heading.textContent = "Prepare for your appointment";
+    box.appendChild(heading);
+    box.appendChild(note("Use these reminders to prepare for a conversation with your care team. Your checkmarks stay on this page and are not sent or shared."));
+    var old = data.results.items.some(function(obs){var t=Date.parse(obsDate(obs)); return Number.isFinite(t) && Date.now()-t>365*864e5;});
+    var reminders = [
+      "Confirm your actual medication list, including over-the-counter medicines.",
+      data.allergies.error || !data.allergies.items.length ? "Tell your care team about allergies; the available record does not confirm whether you have any." : "Review recorded allergies and confirm they are up to date.",
+      old ? "Ask your care team whether older test results need to be discussed or updated." : "Review test dates and note any questions about your results.",
+      "Prepare questions, bring relevant missing records, and choose what to share."
+    ];
+    var progress = note("0 of " + reminders.length + " complete");
+    progress.setAttribute("aria-live","polite");
+    var list=document.createElement("div");
+    list.className="visit-checklist-items";
+    reminders.forEach(function(text){
+      var label=document.createElement("label"), check=document.createElement("input"), description=document.createElement("span");
+      check.type="checkbox"; description.textContent=text;
+      label.append(check,description);list.appendChild(label);
+      check.addEventListener("change",function(){
+        progress.textContent=list.querySelectorAll("input:checked").length+" of "+reminders.length+" complete";
+      });
+    });
+    box.append(list,progress);
+    return box;
   }
 
   // ---------- Record at a glance ----------
@@ -453,7 +485,8 @@
       if (key) tests[key] = true;
     });
     var activeProblems = data.problems.items.filter(function (c) {
-      return /active|recurrence|relapse/i.test(codeText(c.clinicalStatus));
+      var codes = (c.clinicalStatus && c.clinicalStatus.coding || []).map(function(cd){return cd.code;});
+      return codes.some(function(code){return ["active","recurrence","relapse"].indexOf(code) !== -1;});
     }).length;
     var medNames = {};
     data.medications.items.forEach(function (m) {
@@ -466,7 +499,7 @@
       "of " + data.problems.items.length + " problems listed", "#step-check", "i-problems"));
     wrap.appendChild(tile("Allergies", data.allergies, data.allergies.items.length,
       data.allergies.items.length ? "recorded" : "none recorded, not \u201cno allergies\u201d", "#step-check", "i-allergy"));
-    wrap.appendChild(tile("Active prescriptions", data.medications, Object.keys(medNames).length,
+    wrap.appendChild(tile("Medicines with active prescriptions", data.medications, Object.keys(medNames).length,
       data.medications.items.length + " prescriptions loaded", "#step-check", "i-meds"));
     wrap.appendChild(tile("Vaccines", data.immunizations, data.immunizations.items.length,
       "doses recorded", "#step-check", "i-vaccine"));
@@ -589,7 +622,7 @@
       var range = rangeFor(s);
       caption.textContent = s.points.length + " values from your record"
         + (result.truncated ? " (from the first " + result.items.length + " results loaded)" : "")
-        + ". " + (range ? "The shaded band is the reference range stated in the record." : "No reference range is stated in the record, so no normal band is shown.");
+        + ". " + (range ? "The shaded band uses the most recent compatible reference range provided in this series; earlier measurements may have different ranges." : "No reference range is stated in the record, so no normal band is shown.");
       fillTable(tableBox, s);
     }
     select.addEventListener("change", function () { show(Number(select.value)); });
@@ -600,8 +633,11 @@
   function rangeFor(s) {
     for (var i = s.points.length - 1; i >= 0; i--) {
       var r = (s.points[i].referenceRange || [])[0];
-      if (r && ((r.low && typeof r.low.value === "number") || (r.high && typeof r.high.value === "number"))) {
-        return { low: r.low && r.low.value, high: r.high && r.high.value };
+      if (r) {
+        var q = s.points[i].valueQuantity;
+        var low = r.low && compatibleQuantity(q,r.low) && typeof r.low.value === "number" ? r.low.value : undefined;
+        var high = r.high && compatibleQuantity(q,r.high) && typeof r.high.value === "number" ? r.high.value : undefined;
+        if (low !== undefined || high !== undefined) return {low:low,high:high};
       }
     }
     return null;

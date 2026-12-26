@@ -61,7 +61,7 @@
       <section class="card accent" id="step-review">
         <span class="step">Step 1 · Review</span>
         <h2 class="ico i-results">Latest results</h2>
-        <p class="note">Your most recent value for each test, newest first. "High" or "Low" appears only when the record includes a reference range or interpretation.</p>
+        <p class="note">Your most recent value among loaded results for each test, newest first. "High" or "Low" appears only when the record includes a reference range or interpretation.</p>
         <div id="latest-results"></div>
         <details>
           <summary>Show every result loaded</summary>
@@ -103,9 +103,11 @@
           <span class="step">Step 3 · Share</span>
           <h2 class="ico i-share">SMART Health Link</h2>
           <p class="muted">Creates a SMART Health Link and hosts the encrypted summary on the public SHL demo server so you can scan right away. Demo only: a real app would host the file on its own protected server.</p>
+          <p class="caution" id="share-warning">Demo only: share the QR or link only with the intended recipient. Anyone with a valid link may open the summary. Changing selections or signing out does not revoke previously created links.</p>
           <p><button id="share" type="button">Create health link</button></p>
-          <p id="share-status" class="muted"></p>
-          <textarea id="share-link" hidden readonly></textarea>
+          <p id="share-open-row" hidden><a id="share-open" class="btn-soft" target="_blank" rel="noopener noreferrer">Open in receiving viewer</a></p>
+          <p id="share-status" class="muted" role="status" aria-live="polite"></p>
+          <textarea id="share-link" aria-label="Shareable demonstration viewer link" hidden readonly></textarea>
         </div>
         <p id="qr" aria-label="QR code for the SMART Health Link"></p>
       </section>
@@ -122,11 +124,13 @@
     <p id="error" class="error" hidden></p>
     <footer class="foot"><span>My Visit Prep · SMART on FHIR patient app</span><span>Synthetic test data only · Not medical advice</span></footer>
   </main>
+  <script src="document.js"></script>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
     var summary = null;
     var PAGE_SIZE = 50;
+    var shareVersion = 0, shareBusy = false, sandboxSharing = false;
 
     // Completing authorization: ready() reads the ?code and ?state the sandbox
     // sent back, exchanges the code (with the PKCE verifier) at the token
@@ -134,6 +138,11 @@
     FHIR.oauth2.ready()
       .then(function (client) {
         showConnection(client);
+        try { var server = new URL(client.state.serverUrl); sandboxSharing = server.protocol === "https:" && server.hostname === "launch.smarthealthit.org" && server.pathname.startsWith("/v/r4/"); } catch (_) { sandboxSharing = false; }
+        if (!sandboxSharing) {
+          document.getElementById("share").disabled = true;
+          document.getElementById("share-status").textContent = "Sharing is restricted to the synthetic SMART Health IT R4 sandbox.";
+        }
         return loadSummary(client);
       })
       .then(showSummary)
@@ -143,15 +152,50 @@
 
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
+      clearShare("Signed out. Previously shared links are not revoked.");
       sessionStorage.clear();
       location.href = "./";
     });
 
-    document.getElementById("share").addEventListener("click", function () {
-      createHealthLink(typeof sharedSummary === "function" ? sharedSummary(summary) : summary).catch(function (error) {
-        document.getElementById("share-status").textContent = error.message || String(error);
-      });
+    document.getElementById("share").addEventListener("click", async function () {
+      if (shareBusy || !sandboxSharing) return;
+      if (!document.querySelector("#share-choice input:checked")) {
+        document.getElementById("share-status").textContent = "Choose at least one clinical section before creating a link.";
+        return;
+      }
+      if (typeof sharedSummary !== "function" || !document.getElementById("share-choice")) {
+        document.getElementById("share-status").textContent = "Sharing controls are not ready. Reload the app before sharing.";
+        return;
+      }
+      clearShare("");
+      var version = shareVersion;
+      shareBusy = true;
+      this.disabled = true;
+      try {
+        await createHealthLink(sharedSummary(summary), version);
+      } catch (error) {
+        if (version === shareVersion) {
+          clearShare("Could not create health link. Please try again. " + (error.message || String(error)));
+        }
+      } finally {
+        shareBusy = false;
+        this.disabled = !sandboxSharing;
+      }
     });
+
+    function clearShare(message) {
+      shareVersion++;
+      var box = document.getElementById("share-link");
+      box.value = ""; box.hidden = true;
+      var qr = document.getElementById("qr");
+      qr.textContent = ""; qr.style.display = "none";
+      document.getElementById("share-open").removeAttribute("href");
+      document.getElementById("share-open-row").hidden = true;
+      document.getElementById("share-status").textContent = message || "";
+    }
+    window.invalidateShare = function () {
+      clearShare("Selection changed. Create a new link for these choices. Earlier links are not revoked.");
+    };
 
     // The sandbox does not implement Patient/$summary. These reads are the
     // sections of an International Patient Summary, scoped to the signed-in patient.
@@ -368,6 +412,12 @@
 
     // Uses only what the record states: interpretation H/L first, then the
     // record's own reference range. No ranges are invented by the app.
+    function compatibleQuantity(a, b) {
+      if (!a || !b) return false;
+      if (a.code && b.code && a.system && b.system) return a.code === b.code && a.system === b.system;
+      return Boolean(a.unit && b.unit && a.unit === b.unit);
+    }
+
     function flagFor(obs) {
       var interp = (obs.interpretation || [])[0];
       var code = interp && interp.coding && interp.coding[0] && interp.coding[0].code;
@@ -376,8 +426,8 @@
       var range = (obs.referenceRange || [])[0];
       var value = obs.valueQuantity && obs.valueQuantity.value;
       if (!range || typeof value !== "number") return "";
-      if (range.high && typeof range.high.value === "number" && value > range.high.value) return "High";
-      if (range.low && typeof range.low.value === "number" && value < range.low.value) return "Low";
+      if (range.high && compatibleQuantity(obs.valueQuantity, range.high) && typeof range.high.value === "number" && value > range.high.value) return "High";
+      if (range.low && compatibleQuantity(obs.valueQuantity, range.low) && typeof range.low.value === "number" && value < range.low.value) return "Low";
       return "";
     }
 
@@ -481,18 +531,19 @@
     // SMART Health Link: encrypt the IPS, host it on the public SHL demo API,
     // then put that short manifest URL in the link. Spec:
     // https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html
-    async function createHealthLink(data) {
+    async function createHealthLink(data, version) {
       var status = document.getElementById("share-status");
       if (!data) throw new Error("Your summary has not loaded yet.");
       status.textContent = "Encrypting the summary…";
       var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
-      var bundle = ipsBundle(data);
+      var bundle = VisitDocument.build(data);
       var keyBytes = crypto.getRandomValues(new Uint8Array(32));
       var key = base64url(keyBytes);
       var token = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
         .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" })
         .encrypt(keyBytes);
 
+      if (version !== shareVersion) return;
       status.textContent = "Hosting the encrypted file…";
       var created = await fetch("https://api.vaxx.link/api/shl", {
         method: "POST",
@@ -501,6 +552,7 @@
       });
       if (!created.ok) throw new Error("Could not create a health link (" + created.status + ").");
       var shl = await created.json();
+      if (version !== shareVersion) return;
       var uploaded = await fetch("https://api.vaxx.link/api/shl/" + encodeURIComponent(shl.id) + "/file", {
         method: "POST",
         headers: {
@@ -511,19 +563,22 @@
       });
       if (!uploaded.ok) throw new Error("Could not host the encrypted summary (" + uploaded.status + ").");
 
+      if (version !== shareVersion) return;
       var payload = {
         url: "https://api.vaxx.link/api/shl/" + shl.id,
         key: key,
-        label: "International Patient Summary"
+        label: "My Visit Prep - synthetic summary"
       };
       var shlink = "shlink:/" + base64url(JSON.stringify(payload));
       var viewer = "https://viewer.tcpdev.org/shlink.html#" + shlink;
 
       var box = document.getElementById("share-link");
+      drawQr(viewer);
       box.hidden = false;
       box.value = viewer;
-      await drawQr(viewer);
-      status.textContent = "Scan this code, or copy the link.";
+      document.getElementById("share-open").href = viewer;
+      document.getElementById("share-open-row").hidden = false;
+      status.textContent = "Scan the QR code or open the receiving viewer. Local document checks passed; full IPS validation is not claimed.";
     }
 
     function drawQr(text) {
@@ -534,74 +589,8 @@
         text: text,
         width: 240,
         height: 240,
-        correctLevel: QRCode.CorrectLevel.L
+        correctLevel: QRCode.CorrectLevel.M
       });
-    }
-
-    function ipsBundle(data) {
-      var patient = data.patient;
-      var entries = [entry(patient)];
-      var problems = data.problems.items.map(entry);
-      var allergies = data.allergies.items.map(entry);
-      var medications = data.medications.items.map(entry);
-      var immunizations = data.immunizations.items.map(entry);
-      var results = data.results.items.map(entry);
-      entries = entries.concat(problems, allergies, medications, immunizations, results);
-
-      var composition = {
-        resourceType: "Composition",
-        status: "final",
-        type: loinc("60591-5", "Patient summary Document"),
-        subject: { reference: "urn:uuid:" + patient.id },
-        date: new Date().toISOString(),
-        title: "International Patient Summary",
-        author: [{ display: "My Visit Prep (SMART Patient App)" }],
-        section: [
-          section("Problems", "11450-4", problems, data.problems),
-          section("Allergies and intolerances", "48765-2", allergies, data.allergies),
-          section("Medications", "10160-0", medications, data.medications),
-          section("Immunizations", "11369-6", immunizations, data.immunizations),
-          section("Results", "30954-2", results, data.results)
-        ]
-      };
-      entries.unshift(entry(composition));
-
-      return {
-        resourceType: "Bundle",
-        type: "document",
-        timestamp: new Date().toISOString(),
-        entry: entries
-      };
-    }
-
-    function entry(resource) {
-      if (!resource.id) resource.id = crypto.randomUUID();
-      return { fullUrl: "urn:uuid:" + resource.id, resource: resource };
-    }
-
-    // An empty section says why it is empty, so the receiver does not read
-    // "could not load" as "patient has none".
-    function section(title, code, entries, result) {
-      var section = { title: title, code: loinc(code, title) };
-      if (entries.length) {
-        section.entry = entries.map(function (item) { return { reference: item.fullUrl }; });
-      } else if (result.withheld) {
-        // The patient chose not to share this section (see insights.js).
-        section.emptyReason = {
-          coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "withheld", display: "Information Withheld" }],
-          text: "Left out by the patient when sharing"
-        };
-      } else {
-        section.emptyReason = {
-          coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable", display: "Unavailable" }],
-          text: result.error ? "Could not be retrieved from the source record" : "No entries found in the source record"
-        };
-      }
-      return section;
-    }
-
-    function loinc(code, display) {
-      return { coding: [{ system: "http://loinc.org", code: code, display: display }] };
     }
 
     function codeText(codeable) {
